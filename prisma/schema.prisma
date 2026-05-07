@@ -1,0 +1,245 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+
+// ENUMS
+enum Role {
+  ORG_ADMIN
+  USER
+}
+
+enum EventStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+// CORE TENANCY
+model Organization {
+  id        String   @id @default(uuid())
+  name      String
+  createdAt DateTime @default(now())
+
+  users         User[]
+  invites       Invite[]
+  events        Event[]
+  eventLogs     EventLog[]
+  rules         Rule[]
+  notifications Notification[]
+  activityLogs  ActivityLog[]
+}
+
+model Invite {
+  id             String    @id @default(uuid())
+  email          String
+  role           Role      @default(USER)
+  tokenHash      String
+  expiresAt      DateTime
+  createdAt      DateTime  @default(now())
+  usedAt         DateTime?
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  invitedById String?
+  invitedBy   User?   @relation(fields: [invitedById], references: [id], onDelete: SetNull)
+
+  @@index([tokenHash])
+  @@index([organizationId, email])
+}
+
+// USERS
+model User {
+  id             String   @id @default(uuid())
+  email          String   @unique
+  password       String
+  role           Role     @default(USER)
+  createdAt      DateTime @default(now())
+  lastLoginAt    DateTime?
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+
+  events        Event[]
+  notifications Notification[]
+  invitesSent    Invite[]
+  passwordResets PasswordReset[]
+  activityLogs   ActivityLog[]
+  rulesCreated   Rule[]
+}
+
+model PasswordReset {
+  id        String    @id @default(uuid())
+  tokenHash String
+  expiresAt DateTime
+  createdAt DateTime  @default(now())
+  usedAt    DateTime?
+
+  userId String
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tokenHash])
+  @@index([userId, createdAt])
+}
+
+// EVENT TYPES (PREDEFINED)
+
+model EventType {
+  id                      String  @id @default(uuid())
+  name                    String  @unique
+  description             String
+  recommendedActionTypeId String?
+
+  events                Event[]
+  rules                 Rule[]
+  recommendedActionType ActionType? @relation("EventTypeRecommendation", fields: [recommendedActionTypeId], references: [id])
+
+  @@index([recommendedActionTypeId])
+}
+
+// ACTION TYPES (PREDEFINED)
+
+model ActionType {
+  id          String @id @default(uuid())
+  name        String @unique
+  description String
+
+  ruleActions               RuleAction[]
+  recommendedForEventTypes EventType[] @relation("EventTypeRecommendation")
+}
+
+// EVENTS
+
+model Event {
+  id          String      @id @default(uuid())
+  payload     Json
+  status      EventStatus @default(PENDING)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  eventTypeId String
+  eventType   EventType   @relation(fields: [eventTypeId], references: [id])
+
+  userId      String
+  user        User        @relation(fields: [userId], references: [id])
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+
+  logs EventLog[]
+}
+
+// EVENT LOGS
+
+model EventLog {
+  id        String   @id @default(uuid())
+  message   String
+  createdAt DateTime @default(now())
+
+  eventId   String
+  event     Event    @relation(fields: [eventId], references: [id])
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
+  @@index([eventId])
+}
+
+// RULE ENGINE
+
+model Rule {
+  id       String  @id @default(uuid())
+  name     String
+  isActive Boolean @default(true)
+
+  eventTypeId String
+  createdById String
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  eventType EventType @relation(fields: [eventTypeId], references: [id])
+  createdBy User      @relation(fields: [createdById], references: [id])
+
+  ruleActions RuleAction[]
+}
+
+model RuleAction {
+  id           String @id @default(uuid())
+  ruleId       String
+  actionTypeId String
+  sortOrder    Int    @default(0)
+
+  rule       Rule       @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  actionType ActionType @relation(fields: [actionTypeId], references: [id])
+
+  @@unique([ruleId, actionTypeId])
+  @@index([ruleId])
+}
+
+// NOTIFICATIONS
+
+model Notification {
+  id        String             @id @default(uuid())
+  message   String
+  priority  Priority           @default(MEDIUM)
+  status    NotificationStatus @default(PENDING)
+  createdAt DateTime           @default(now())
+
+  userId    String
+  user      User @relation(fields: [userId], references: [id])
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+}
+
+// Activity Logs
+model ActivityLog {
+  id        String   @id @default(uuid())
+  type      ActivityType
+  createdAt DateTime @default(now())
+
+  userId    String
+  user      User @relation(fields: [userId], references: [id])
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+}
+
+enum ActivityType {
+  LOGIN
+  CREATE_INVITE
+  ACCEPT_INVITE
+  CREATE_USER
+  UPDATE_USER
+  DELETE_USER_FROM_ORG
+  DELETE_USER_FROM_SYSTEM
+  PASSWORD_RESET_REQUEST
+  PASSWORD_RESET_COMPLETED
+  PASSWORD_CHANGED
+}
